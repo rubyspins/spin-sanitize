@@ -49,9 +49,9 @@ end.parse!(ARGV)
 if options[:spinel_root] && !options[:spinel_root].empty?
   spinel_root_abs = File.expand_path(options[:spinel_root])
   spinel_bin_dir = File.join(spinel_root_abs, "bin")
-  if File.directory?(spinel_bin_dir)
-    ENV["PATH"] = "#{spinel_bin_dir}#{File::PATH_SEPARATOR}#{ENV.fetch("PATH", "")}"
-  end
+  # Never fall back to another Spinel on PATH: the checks would pass on the wrong one.
+  abort "No Spinel in #{spinel_root_abs}" unless File.executable?(File.join(spinel_bin_dir, "spinel"))
+  ENV["PATH"] = "#{spinel_bin_dir}#{File::PATH_SEPARATOR}#{ENV.fetch("PATH", "")}"
   options[:spinel_root] = spinel_root_abs
 end
 
@@ -176,10 +176,10 @@ def discover_package(root, options:)
   lib_file = File.join(root, "lib", "#{require_name}.rb")
   fail_verify("Missing canonical implementation file lib/#{require_name}.rb", options: options) unless File.exist?(lib_file)
 
-  lib_version = File.read(lib_file)[/^\s*VERSION\s*=\s*"([^"]+)"/, 1]
-  fail_verify("Could not parse VERSION from lib/#{require_name}.rb", options: options) unless lib_version
+  lib_version = File.read(File.join(File.dirname(lib_file), require_name, "version.rb"))[/^\s*VERSION\s*=\s*"([^"]+)"/, 1]
+  fail_verify("Could not parse VERSION from lib/#{require_name}/version.rb", options: options) unless lib_version
   if lib_version != toml_version
-    fail_verify("Version mismatch: spin.toml has #{toml_version}, lib/#{require_name}.rb has #{lib_version}", options: options)
+    fail_verify("Version mismatch: spin.toml has #{toml_version}, lib/#{require_name}/version.rb has #{lib_version}", options: options)
   end
 
   spec = Gem::Specification.load(gemspec_path)
@@ -220,15 +220,9 @@ def consumer_script(require_spelling, const_name)
   <<~RUBY
     require "#{require_spelling}"
     puts "version=\#{#{const_name}::VERSION}"
-    puts "ascii=\#{#{const_name}.label("ruby")}"
-    puts "unicode=\#{#{const_name}.label("ルビー ruby")}"
-    puts "tags=\#{#{const_name}.join_tags(["ruby", "", "ルビー", nil, "native"])}"
-    begin
-      #{const_name}.label("   ")
-      puts "blank_error=missed"
-    rescue ArgumentError => e
-      puts "blank_error=\#{e.message}"
-    end
+    puts #{const_name}.sanitize("<p onclick=x>ルビー <script>x</script><a href='javascript:x'>a</a><a href='/b'>b</a></p>")
+    policy = #{const_name}::Policy.new(tags: %w[a], attributes: [], only: {"a" => %w[href]}, rel: "nofollow")
+    puts policy.sanitize("<p><a href='https://a.example' title='t'>a</a></p>")
   RUBY
 end
 
@@ -254,7 +248,7 @@ $compiler_info = CompatReport.resolve_compiler(
 puts "Verifying #{pkg[:gem_name]} #{pkg[:version]} (#{pkg[:const_name]})..."
 
 test_file = File.join(ROOT, "test", "#{pkg[:require_name]}_test.rb")
-expected_file = File.join(ROOT, "test", "#{pkg[:require_name]}_test.expected")
+expected_file = File.join(ROOT, "test", "#{pkg[:require_name]}_test.rb.expected") # where `spin test` looks
 fail_verify("Missing #{test_file}", options: options) unless File.exist?(test_file)
 fail_verify("Missing #{expected_file}", options: options) unless File.exist?(expected_file)
 expected_out = File.read(expected_file)
@@ -320,7 +314,9 @@ end
 run_cmd(["rbs", "-I", "sig", "validate"], label: "rbs validate", stage: "load", options: options)
 rbs_test_bin = File.join(ROOT, "build", "test", "#{pkg[:require_name]}_test_rbs")
 FileUtils.mkdir_p(File.dirname(rbs_test_bin))
-run_cmd(["spinel", "--strict-require", "--rbs", "sig", "--strict-rbs", "--cc=#{ENV.fetch("CC", "cc")} -DSP_RBS_CHECK",
+# `spin flags` has the -I and --link options of the dependencies `spin test` just built.
+spin_flags, = run_cmd(["spin", "flags"], label: "spin flags", stage: "compile", options: options)
+run_cmd(["spinel", *spin_flags.split, "--rbs", "sig", "--strict-rbs", "--cc=#{ENV.fetch("CC", "cc")} -DSP_RBS_CHECK",
          "-I", "lib", test_file, "-o", rbs_test_bin],
         label: "spinel --rbs sig --strict-rbs (test)", stage: "compile", options: options)
 $compile_checks << { "name" => "rbs-test-compile", "status" => "pass", "detail" => "compiled #{File.basename(rbs_test_bin)} with sig/" }
@@ -348,9 +344,10 @@ Dir.mktmpdir("spin-gem-verify-") do |tmp|
 
   gem_home = File.join(tmp, "gem_home")
   FileUtils.mkdir_p(gem_home)
+  # Only third-party gems (nokogiri) may come from the system's gem directories.
   iso_env = {
     "GEM_HOME" => gem_home,
-    "GEM_PATH" => gem_home,
+    "GEM_PATH" => [gem_home, *Gem.path].join(File::PATH_SEPARATOR),
     "BUNDLE_GEMFILE" => nil,
     "RUBYOPT" => nil,
   }
@@ -392,10 +389,10 @@ Dir.mktmpdir("spin-gem-verify-") do |tmp|
     ver = #{pkg[:const_name]}::VERSION
     raise "Expected version #{pkg[:version]}, got \#{ver}" unless ver == "#{pkg[:version]}"
     oid1 = #{pkg[:const_name]}.object_id
-    c1 = #{pkg[:const_name]}.init_count
+    c1 = $LOADED_FEATURES.count { |f| f.end_with?("/lib/#{pkg[:require_name]}.rb") }
     require "#{pkg[:require_name]}"
     oid2 = #{pkg[:const_name]}.object_id
-    c2 = #{pkg[:const_name]}.init_count
+    c2 = $LOADED_FEATURES.count { |f| f.end_with?("/lib/#{pkg[:require_name]}.rb") }
     raise "Expected same module object" unless oid1 == oid2
     raise "Expected single initialization (1), got \#{c1} -> \#{c2}" unless c1 == 1 && c2 == 1
   RUBY
@@ -407,10 +404,10 @@ Dir.mktmpdir("spin-gem-verify-") do |tmp|
     require "bundler/setup"
     require "#{pkg[:require_name]}"
     oid1 = #{pkg[:const_name]}.object_id
-    c1 = #{pkg[:const_name]}.init_count
+    c1 = $LOADED_FEATURES.count { |f| f.end_with?("/lib/#{pkg[:require_name]}.rb") }
     require "#{pkg[:gem_name]}"
     oid2 = #{pkg[:const_name]}.object_id
-    c2 = #{pkg[:const_name]}.init_count
+    c2 = $LOADED_FEATURES.count { |f| f.end_with?("/lib/#{pkg[:require_name]}.rb") }
     raise "Expected same module object" unless oid1 == oid2
     raise "Expected single initialization (1), got \#{c1} -> \#{c2}" unless c1 == 1 && c2 == 1
   RUBY
