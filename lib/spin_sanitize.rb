@@ -1,36 +1,17 @@
 # frozen_string_literal: true
 
+require_relative "spin_sanitize/version"
+require_relative "spin_sanitize/policy"
+
+# Makes HTML that someone else wrote safe to show, on CRuby and Spinel.
 module SpinSanitize
-  VERSION = "0.1.0"
+  # What Rails' sanitize helper allows.
+  TAGS = %w[a abbr acronym address b big blockquote br cite code dd del dfn div dl dt em h1 h2 h3 h4 h5 h6 hr i img ins
+            kbd li mark ol p pre samp small span strong sub sup time tt ul var].freeze
+  ATTRIBUTES = %w[abbr alt cite class datetime height href lang name src title width xml:lang].freeze
 
-  @init_count = (@init_count || 0) + 1
+  DEFAULT = Policy.new(tags: TAGS, attributes: ATTRIBUTES)
 
-  def self.init_count
-    @init_count
-  end
-
-  # Format a trimmed label with an exclamation mark.
-  # Raises ArgumentError when the input is nil or blank.
-  def self.label(name)
-    raise ArgumentError, "name must be a non-empty String" unless name.is_a?(String)
-
-    trimmed = name.strip
-    raise ArgumentError, "name must not be blank" if trimmed.empty?
-
-    trimmed.upcase + "!"
-  end
-
-  # Join non-empty tokens with a separator while preserving Unicode characters.
-  def self.join_tags(tags, separator = " · ")
-    raise ArgumentError, "tags must be an Array" unless tags.is_a?(Array)
-
-    cleaned = []
-    tags.each do |tag|
-      next if tag.nil?
-
-      text = tag.to_s.strip
-      cleaned << text unless text.empty?
-    end
-    cleaned.join(separator)
-  end
+  # html with only the default policy's tags and attributes.
+  def self.sanitize(html) = DEFAULT.sanitize(html)
 end
