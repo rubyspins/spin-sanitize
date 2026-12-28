@@ -1,5 +1,3 @@
-# frozen_string_literal: true
-
 # Compared byte for byte between CRuby and the native program, and with spin_sanitize_test.rb.expected.
 require_relative "../lib/spin_sanitize"
 
