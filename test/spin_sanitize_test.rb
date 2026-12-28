@@ -5,7 +5,7 @@ require_relative "../lib/spin_sanitize"
 
 puts "version=#{SpinSanitize::VERSION}"
 
-CHAT = SpinSanitize::Policy.new(tags: %w[a b p mention], attributes: %w[class title], only: {"a" => %w[href], "mention" => %w[sgid]},
+CHAT = SpinSanitize::Policy.new(tags: %w[a b p mention], attributes: %w[class title], only: { "a" => %w[href], "mention" => %w[sgid] },
   rel: "nofollow noopener noreferrer")
 
 SAMPLES = [
@@ -76,5 +76,5 @@ end
 puts "script=#{refusal { SpinSanitize::Policy.new(tags: %w[p SCRIPT], attributes: []) }}"
 puts "noscript=#{refusal { SpinSanitize::Policy.new(tags: %w[noscript], attributes: []) }}"
 puts "onclick=#{refusal { SpinSanitize::Policy.new(tags: %w[p], attributes: %w[class onClick]) }}"
-puts "style=#{refusal { SpinSanitize::Policy.new(tags: %w[p], attributes: [], only: {"p" => %w[style]}) }}"
+puts "style=#{refusal { SpinSanitize::Policy.new(tags: %w[p], attributes: [], only: { "p" => %w[style] }) }}"
 puts "deep=#{refusal { SpinSanitize.sanitize("<div>" * 5000) }}"

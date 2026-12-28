@@ -14,6 +14,7 @@ Gem::Specification.new do |spec|
   spec.metadata = {
     "changelog_uri" => "https://github.com/rubyspins/spin-sanitize/blob/main/CHANGELOG.md",
     "source_code_uri" => "https://github.com/rubyspins/spin-sanitize",
+"rubygems_mfa_required" => "true"
   }
   spec.required_ruby_version = ">= 3.3"
 
@@ -25,7 +26,7 @@ Gem::Specification.new do |spec|
     "spin-sanitize.rb",
     "spin_sanitize.rb",
     *Dir.glob("lib/**/*.rb", base: __dir__).sort,
-    *Dir.glob("sig/**/*.rbs", base: __dir__).sort,
+    *Dir.glob("sig/**/*.rbs", base: __dir__).sort
   ].uniq
   spec.require_paths = ["lib"]
   spec.add_dependency "nokogiri", "~> 1.19"
