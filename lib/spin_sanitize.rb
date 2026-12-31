@@ -1,5 +1,3 @@
-# frozen_string_literal: true
-
 require_relative "spin_sanitize/version"
 require_relative "spin_sanitize/policy"
 
