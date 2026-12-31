@@ -1,4 +1,4 @@
-version=0.1.0
+version=0.1.1
 default 0 "plain &amp; simple, 1 &lt; 2"
 chat    0 "plain &amp; simple, 1 &lt; 2"
 default 1 "<p class=\"x\">Hi <strong>ルビー</strong><br>bye</p>"
